@@ -1,0 +1,479 @@
+#!/usr/bin/env python3
+"""Draw the Mac's USB and Thunderbolt ports as a Mermaid flowchart.
+
+Every physical port becomes a node, grouped by the device it belongs to and
+labelled with its connector type and its uhubctl location and port. Free
+ports have dashed borders.
+
+USB hubs, ports and devices come from the I/O registry (ioreg). The
+Thunderbolt chain comes from system_profiler. macOS does not report the
+connector type of a hub port, so TB_PROFILES and HUB_PROFILES hold it for
+known docks and hubs. Ports of other hubs show as "USB ?".
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import plistlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from collections import defaultdict
+from dataclasses import dataclass, field
+from itertools import count
+from pathlib import Path
+
+# Docks and displays, keyed by (vendor ID, device ID) from the Thunderbolt report.
+#   default      connector type of a socket not listed in "types"
+#   types        {(USB2 hub VID:PID, port): connector type}
+#   internal     {(USB2 hub VID:PID, port)} flagged removable but wired to built-in parts
+#   tb_down      number of downstream Thunderbolt sockets
+#   tb_ports     Thunderbolt controller hub ports behind those sockets
+#   tb_internal  ({USB2 ports}, {USB3 ports}) of the controller hub wired to built-in parts
+#   root_hub     VID:PID of the root hub on the device's own USB bus (Thunderbolt 3)
+TB_PROFILES = {
+    (0x2188, 0x0026): {
+        "title": "CalDigit TS4",
+        "default": "USB ?",  # 3 USB-C and 5 USB-A sockets; which is which is unknown
+        "types": {("2188:5511", 2): "USB-C"},
+        "internal": {("2188:5510", 5)},
+        "tb_down": 2,
+        "tb_internal": ({1, 3}, {4}),
+    },
+    (0x2B89, 0x0708): {
+        "title": "UGREEN Revodok Max 208",
+        "default": "USB-A",
+        "tb_down": 2,
+        "tb_ports": [1, 3],
+        "tb_internal": ({4, 5}, {4}),
+    },
+    (0x0001, 0x801F): {
+        "title": "Studio Display",
+        "default": "USB-C",
+        "root_hub": "05ac:101d",
+    },
+}
+
+# USB hubs, keyed by the VID:PID of a built-in device that identifies them.
+HUB_PROFILES = {
+    "050d:018b": {
+        "title": "Belkin AVC018 hub",
+        "default": "USB-C",
+        "upstream": "fixed USB-C cable",
+    },
+}
+
+# Intel Thunderbolt controllers expose their USB3 hub under this vendor ID.
+INTEL = 0x8087
+
+
+def path(loc):
+    """Port numbers from the root port down, as encoded in a locationID."""
+    out = []
+    for shift in range(20, -1, -4):
+        n = (loc >> shift) & 0xF
+        if not n:
+            break
+        out.append(n)
+    return out
+
+
+def parent_loc(loc):
+    return loc & ~(0xF << (24 - 4 * len(path(loc))))
+
+
+def loc_str(loc):
+    """The uhubctl location of a hub, such as 0-1.1.2."""
+    return f"{loc >> 24}-" + ".".join(map(str, path(loc)))
+
+
+def dev_name(d):
+    product = d.get("USB Product Name") or d.get("kUSBProductString") or ""
+    vendor = d.get("USB Vendor Name") or d.get("kUSBVendorString") or ""
+    vendor = re.sub(r"(,?\s+(Inc|Corp|Corporation|Co|Ltd|LLC|Limited)\.?)+$", "", vendor).strip()
+    if not product:
+        return f"{vendor} {d['idVendor']:04x}:{d['idProduct']:04x}".strip()
+    if not vendor or product.lower().startswith(vendor.split()[0].lower()):
+        return product
+    return f"{vendor} {product}"
+
+
+@dataclass
+class Dev:
+    loc: int
+    vid: int
+    pid: int
+    name: str
+    is_hub: bool
+    usb3: bool
+    ports: dict = field(default_factory=dict)
+
+    @property
+    def key(self):
+        return f"{self.vid:04x}:{self.pid:04x}"
+
+    @property
+    def num(self):
+        return path(self.loc)[-1]
+
+
+@dataclass
+class Port:
+    loc: int
+    num: int
+    removable: bool
+    receptacle: int | None  # Mac USB-C port number, on the Mac's own root ports
+    dev: Dev | None
+
+
+@dataclass
+class Hub:
+    """One physical hub: its USB2 half, its USB3 half, or both."""
+
+    h2: Dev | None
+    h3: Dev | None
+
+    def halves(self):
+        return [h for h in (self.h2, self.h3) if h]
+
+    @property
+    def key(self):
+        return (self.h2 or self.h3).key
+
+    @property
+    def loc(self):
+        return (self.h2 or self.h3).loc
+
+    def children(self):
+        return pair(*(
+            [p.dev for _, p in sorted(h.ports.items()) if p.dev and p.dev.is_hub] if h else []
+            for h in (self.h2, self.h3)
+        ))
+
+
+def pair(hubs2, hubs3):
+    """Match USB2 hub halves to USB3 halves under the same parent.
+
+    Halves pair by vendor ID, then by port number. Port numbers alone do not
+    work: a Thunderbolt controller wires USB2 port 1 to USB3 port 4. A single
+    leftover on each side pairs too.
+    """
+    out, left2, left3 = [], [], list(hubs3)
+    for a in hubs2:
+        same = [b for b in left3 if b.vid == a.vid]
+        b = next((b for b in same if b.num == a.num), same[0] if same else None)
+        if b:
+            left3.remove(b)
+            out.append(Hub(a, b))
+        else:
+            left2.append(a)
+    if len(left2) == 1 and len(left3) == 1:
+        out.append(Hub(left2.pop(), left3.pop()))
+    return out + [Hub(a, None) for a in left2] + [Hub(None, b) for b in left3]
+
+
+@dataclass
+class Socket:
+    label: str
+    occupant: "Box | str | None"
+    fast: bool
+
+
+@dataclass
+class Box:
+    title: str
+    upstream: str | None
+    sockets: list = field(default_factory=list)
+
+
+def read_ports():
+    raw = subprocess.run(
+        ["ioreg", "-a", "-l", "-w0", "-r", "-c", "AppleUSBHostPort", "-d", "2"],
+        capture_output=True, check=True,
+    ).stdout
+    ports = []
+    for p in plistlib.loads(raw) if raw.strip() else []:
+        if "locationID" not in p:
+            continue
+        dev = None
+        for c in p.get("IORegistryEntryChildren", []):
+            if c.get("IOObjectClass") == "IOUSBHostDevice" and "idVendor" in c:
+                dev = Dev(c["locationID"], c["idVendor"], c["idProduct"], dev_name(c),
+                          c.get("bDeviceClass") == 9, c.get("bcdUSB", 0) >= 0x300)
+        flag = p.get("usb-port-type")  # non-zero: the hub marks the port as not removable
+        removable = not flag or int.from_bytes(flag, "little") == 0
+        ports.append(Port(p["locationID"], path(p["locationID"])[-1], removable, p.get("PortNumber"), dev))
+    return ports
+
+
+def read_thunderbolt():
+    try:
+        raw = subprocess.run(["system_profiler", "SPThunderboltDataType", "-json"],
+                             capture_output=True, check=True).stdout
+        return json.loads(raw).get("SPThunderboltDataType", [])
+    except (OSError, subprocess.CalledProcessError, json.JSONDecodeError):
+        return []
+
+
+def tb_id(dev):
+    try:
+        return int(dev.get("vendor_id_key", ""), 16), int(dev.get("device_id_key", ""), 16)
+    except ValueError:
+        return None
+
+
+def tb_title(dev):
+    vendor = re.sub(r"(,?\s+(Inc|Corp|Corporation|Co|Ltd|LLC|Limited)\.?)+$", "", dev.get("vendor_name_key", ""))
+    return f"{vendor} {dev.get('device_name_key', dev.get('_name', ''))}".strip()
+
+
+def receptacles(entry):
+    return [v for k, v in entry.items() if re.fullmatch(r"receptacle_\d+_tag", k)]
+
+
+def tb_gen(entries):
+    speeds = [int(s) for e in entries for r in receptacles(e)
+              for s in re.findall(r"(\d+) Gb/s", r.get("current_speed_key", ""))]
+    return "TB5" if max(speeds, default=40) > 40 else "TB4"
+
+
+def walk(items):
+    for d in items:
+        yield d
+        yield from walk(d.get("_items", []))
+
+
+class Builder:
+    def __init__(self, ports, tb):
+        hubs = {p.dev.loc: p.dev for p in ports if p.dev and p.dev.is_hub}
+        self.roots = defaultdict(list)
+        for p in ports:
+            parent = hubs.get(parent_loc(p.loc))
+            if parent:
+                parent.ports[p.num] = p
+            elif len(path(p.loc)) == 1:
+                self.roots[p.loc >> 24].append(p)
+        self.macs = [e for e in tb if "receptacle_1_tag" in e]
+        self.used = set()
+        self.tb3_bus = self.match_tb3_buses()
+
+    def bus_items(self, bus):
+        ports = sorted(self.roots.get(bus, []), key=lambda p: p.loc)
+        hubs = pair([p.dev for p in ports if p.dev and p.dev.is_hub and not p.dev.usb3],
+                    [p.dev for p in ports if p.dev and p.dev.is_hub and p.dev.usb3])
+        return hubs, [p for p in ports if p.dev and not p.dev.is_hub]
+
+    def match_tb3_buses(self):
+        """Map each Thunderbolt 3 device to the USB bus of its own controller."""
+        devs = [d for e in self.macs for d in walk(e.get("_items", []))
+                if d.get("mode_key") == "thunderbolt_three"]
+        buses = [b for b, ports in self.roots.items()
+                 if not any(p.receptacle for p in ports) and any(p.dev for p in ports)]
+        out = {}
+        for d in devs:
+            want = TB_PROFILES.get(tb_id(d), {}).get("root_hub")
+            bus = next((b for b in buses if want and any(p.dev and p.dev.key == want for p in self.roots[b])), None)
+            if bus is not None:
+                out[id(d)] = bus
+                buses.remove(bus)
+        rest = [d for d in devs if id(d) not in out]
+        if len(rest) == 1 and len(buses) == 1:
+            out[id(rest[0])] = buses[0]
+        return out
+
+    def add_sockets(self, box, hub, prof):
+        """Add the sockets of a hub, and of hubs wired into it, to box."""
+        kids = {(c.h2 or c.h3).num: c for c in hub.children()}
+        for n in sorted({n for h in hub.halves() for n in h.ports}):
+            here = [(h, h.ports[n]) for h in hub.halves() if n in h.ports]
+            child = kids.get(n)
+            if not all(p.removable for _, p in here) or (hub.key, n) in prof.get("internal", ()):
+                if child:
+                    self.add_sockets(box, child, prof)
+                continue
+            kind = prof.get("types", {}).get((hub.key, n), prof.get("default", "USB ?"))
+            if child:
+                box.sockets.append(Socket(f"{kind} · {loc_str(hub.loc)} p{n}", self.hub_box(child), True))
+                continue
+            half, dev = next(((h, p.dev) for h, p in here if p.dev), (None, None))
+            if dev:
+                box.sockets.append(Socket(f"{kind} · {loc_str(half.loc)} p{n}", dev.name, half.usb3))
+            else:
+                box.sockets.append(Socket(f"{kind} · {loc_str(hub.loc)} p{n}", None, False))
+
+    def hub_box(self, hub):
+        prof = next((HUB_PROFILES[p.dev.key] for h in hub.halves() for p in h.ports.values()
+                     if p.dev and p.dev.key in HUB_PROFILES), {})
+        box = Box(prof.get("title") or (hub.h2 or hub.h3).name, prof.get("upstream", "USB upstream"))
+        self.add_sockets(box, hub, prof)
+        return box
+
+    def tb_box(self, dev, ctrl=None):
+        """A Thunderbolt device. ctrl is the USB hub of its Thunderbolt controller."""
+        prof = TB_PROFILES.get(tb_id(dev), {})
+        tb3 = dev.get("mode_key") == "thunderbolt_three"
+        gen = "TB3" if tb3 else tb_gen([dev])
+        box = Box(prof.get("title") or tb_title(dev), f"{gen} USB-C · host")
+        in_tb, kid_ctrls = [], []
+        if tb3:
+            bus = self.tb3_bus.get(id(dev))
+            if bus is not None:
+                self.used.add(bus)
+                for hub in self.bus_items(bus)[0]:
+                    self.add_sockets(box, hub, prof)
+        elif ctrl:
+            int2, int3 = prof.get("tb_internal", (set(), set()))
+            for child in ctrl.children():
+                if (child.h3 and child.h3.vid == INTEL) and not (child.h2 and child.h2.num in int2):
+                    kid_ctrls.append(child)
+                elif not prof or (child.h2 and child.h2.num in int2) or (child.h3 and child.h3.num in int3):
+                    self.add_sockets(box, child, prof)
+                else:
+                    half = ctrl.h2 if child.h2 else ctrl.h3
+                    in_tb.append((half, (child.h2 or child.h3).num, self.hub_box(child), True))
+            for half, internal in ((ctrl.h2, int2), (ctrl.h3, int3)):
+                for n, p in sorted(half.ports.items()) if half else []:
+                    if p.dev and not p.dev.is_hub and n not in internal:
+                        in_tb.append((half, n, p.dev.name, half.usb3))
+
+        kids = []
+        for kid in dev.get("_items", []):
+            if kid.get("mode_key") == "thunderbolt_three":
+                kids.append(self.tb_box(kid))
+            else:
+                kids.append(self.tb_box(kid, kid_ctrls.pop(0) if kid_ctrls else None))
+        for c in kid_ctrls:
+            half = ctrl.h3 if c.h3 else ctrl.h2
+            in_tb.append((half, (c.h3 or c.h2).num, self.hub_box(c), True))
+
+        spare = list(prof.get("tb_ports", []))
+        for half, n, occupant, fast in in_tb:
+            if n in spare:
+                spare.remove(n)
+            box.sockets.append(Socket(f"{gen} USB-C · {loc_str(half.loc)} p{n}", occupant, fast))
+        for kid in kids:
+            box.sockets.append(Socket(f"{gen} USB-C · down", kid, True))
+        free = max(prof.get("tb_down", len(receptacles(dev))) - len(in_tb) - len(kids), 0)
+        for _ in range(free):
+            n = spare.pop(0) if spare and ctrl else None
+            where = f"{loc_str((ctrl.h3 or ctrl.h2).loc)} p{n}" if n else "down"
+            box.sockets.append(Socket(f"{gen} USB-C · {where}", None, False))
+        return box
+
+    def mac_box(self):
+        title = next((e["device_name_key"] for e in self.macs if e.get("device_name_key")), "Mac")
+        gen = tb_gen(self.macs)
+        tb_by_port = {}
+        for e in self.macs:
+            port = e["receptacle_1_tag"].get("receptacle_id_key")
+            if port:
+                tb_by_port[int(port)] = e.get("_items", [])
+        bus_by_port = {p.receptacle: bus for bus, ports in self.roots.items() for p in ports if p.receptacle}
+        box = Box(title, None)
+        for r in sorted(set(tb_by_port) | set(bus_by_port)):
+            label = f"{gen} USB-C {r}" if r in tb_by_port else f"USB ? {r}"
+            bus = bus_by_port.get(r)
+            hubs, devs = self.bus_items(bus) if bus is not None else ([], [])
+            if bus is not None:
+                self.used.add(bus)
+            items = tb_by_port.get(r, [])
+            if items:
+                ctrl = hubs.pop(0) if hubs and items[0].get("mode_key") != "thunderbolt_three" else None
+                box.sockets.append(Socket(label, self.tb_box(items[0], ctrl), True))
+            elif hubs:
+                box.sockets.append(Socket(label, self.hub_box(hubs[0]), True))
+            elif devs:
+                box.sockets.append(Socket(label, devs[0].dev.name, devs[0].dev.usb3))
+            else:
+                box.sockets.append(Socket(label, None, False))
+        return box
+
+    def other_boxes(self):
+        """Buses not reached from the Mac's ports or a Thunderbolt device."""
+        for bus in sorted(self.roots):
+            hubs, devs = self.bus_items(bus)
+            if bus in self.used or not (hubs or devs):
+                continue
+            box = Box(f"USB bus {bus}", None)
+            for hub in hubs:
+                box.sockets.append(Socket(f"root · {loc_str(hub.loc)}", self.hub_box(hub), True))
+            for p in devs:
+                box.sockets.append(Socket(f"root · {loc_str(p.loc)}", p.dev.name, p.dev.usb3))
+            yield box
+
+
+def mermaid(boxes):
+    lines, edges, free, ids = ["flowchart LR"], [], [], count()
+
+    def text(s):
+        return '"' + s.replace('"', "#quot;") + '"'
+
+    def emit(box):
+        group = f"g{next(ids)}"
+        lines.append(f"  subgraph {group}[{text(box.title)}]")
+        lines.append("    direction TB")
+        up = None
+        if box.upstream:
+            up = f"p{next(ids)}"
+            lines.append(f"    {up}[{text(box.upstream)}]")
+        nodes = []
+        for s in box.sockets:
+            node = f"p{next(ids)}"
+            lines.append(f"    {node}[{text(s.label if s.occupant else s.label + ' · free')}]")
+            if not s.occupant:
+                free.append(node)
+            nodes.append((node, s))
+        lines.append("  end")
+        for node, s in nodes:
+            arrow = "==>" if s.fast else "-->"
+            if isinstance(s.occupant, Box):
+                edges.append(f"  {node} {arrow} {emit(s.occupant)}")
+            elif s.occupant:
+                edges.append(f"  {node} {arrow} d{next(ids)}[{text(s.occupant)}]")
+        return up or group
+
+    for box in boxes:
+        emit(box)
+    lines += [""] + edges
+    if free:
+        lines += ["", "  classDef free stroke-dasharray: 4 4", f"  class {','.join(free)} free"]
+    return "\n".join(lines) + "\n"
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("-o", "--output", metavar="FILE",
+                    help="write to FILE instead of stdout: .md wraps the diagram in Markdown, "
+                         ".svg, .png and .pdf render it with mmdc, anything else gets the Mermaid source")
+    args = ap.parse_args(argv)
+
+    builder = Builder(read_ports(), read_thunderbolt())
+    diagram = mermaid([builder.mac_box(), *builder.other_boxes()])
+    if not args.output:
+        sys.stdout.write(diagram)
+        return 0
+
+    out = Path(args.output).expanduser()
+    suffix = out.suffix.lower()
+    if suffix == ".md":
+        out.write_text("# USB and Thunderbolt ports\n\n"
+                       "`USB ?` marks a port whose connector type is unknown.\n\n"
+                       f"```mermaid\n{diagram}```\n")
+    elif suffix in (".svg", ".png", ".pdf"):
+        mmdc = shutil.which("mmdc")
+        if not mmdc:
+            sys.exit("usb-ports: mmdc not found; install @mermaid-js/mermaid-cli to render images")
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp, "usb-ports.mmd")
+            src.write_text(diagram)
+            subprocess.run([mmdc, "--quiet", "-i", str(src), "-o", str(out)], check=True)
+    else:
+        out.write_text(diagram)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

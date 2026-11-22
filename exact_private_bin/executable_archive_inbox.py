@@ -39,6 +39,7 @@ import subprocess
 import sys
 import tempfile
 import termios
+import time
 import tty
 import urllib.request
 from datetime import datetime, timedelta
@@ -1348,6 +1349,76 @@ def scan_source(
     return counts
 
 
+def _herdr_server_ready() -> bool:
+    """Reach the Herdr server, starting a headless one when none answers."""
+
+    def answers() -> bool:
+        return _run(["herdr", "workspace", "list"], timeout=10).returncode == 0
+
+    if answers():
+        return True
+    subprocess.Popen(
+        ["herdr", "server"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    for _ in range(20):
+        time.sleep(0.5)
+        if answers():
+            return True
+    return False
+
+
+def _open_claude(msg_id: str) -> None:
+    """Open Claude Code in Herdr on a prompt to add a rule for ``msg_id``.
+
+    Inside Herdr, Claude gets a new tab in the current workspace. Elsewhere it
+    gets a new workspace, as ``update_chezmoi.sh`` does. Either way this prompt
+    stays usable. The prompt carries only the message ID: From and Subject are
+    untrusted email text, and Herdr rejects a command longer than the terminal
+    line limit.
+    """
+    if not shutil.which("herdr"):
+        print("    ERROR: herdr is not installed")
+        return
+    script = Path(__file__).resolve()
+    label = f"rule {msg_id}"
+    workspace = os.environ.get("HERDR_WORKSPACE_ID")
+    if os.environ.get("HERDR_ENV") == "1" and workspace:
+        kind = "tab"
+        cmd = ["herdr", "tab", "create", "--workspace", workspace, "--no-focus"]
+    else:
+        if not _herdr_server_ready():
+            print("    ERROR: Cannot reach a Herdr server")
+            return
+        kind = "workspace"
+        cmd = ["herdr", "workspace", "create", "--focus"]
+    cmd += ["--cwd", str(script.parent), "--label", label]
+    result = _run(cmd, timeout=30)
+    try:
+        pane_id = json.loads(result.stdout)["result"]["root_pane"]["pane_id"]
+    except (ValueError, KeyError, TypeError):
+        print(f"    ERROR: herdr {kind} create failed: {result.stderr.strip()}")
+        return
+    # A fresh pane shell needs a moment before it reads typed input.
+    time.sleep(1)
+    prompt = (
+        f"{script.name} found a PDF attachment from a sender that no rule covers. "
+        f"Gmail message ID: {msg_id}. Read the message with the gws CLI, then add "
+        f"or adjust a rule for it in {CONFIG_FILE}. The archiver is still "
+        f"running, so do not run it."
+    )
+    result = _run(
+        ["herdr", "pane", "run", pane_id, _shlex_join(["claude", prompt])], timeout=30
+    )
+    if result.returncode != 0:
+        print(f"    ERROR: herdr pane run failed: {result.stderr.strip()}")
+        return
+    print(f'    Opened Claude in Herdr {kind} "{label}"')
+
+
 def discover_unknown_senders(
     config: dict,
     since: str,
@@ -1459,17 +1530,34 @@ def discover_unknown_senders(
                 for line in first_lines:
                     print(f"    | {line[:80]}")
 
-            if suggested:
-                sys.stdout.write(
-                    "    Save? [Y=dest / d=other / i=ignore / s=skip / q=quit] "
-                )
-            else:
-                sys.stdout.write(
-                    "    No keyword match. [d=dest / i=ignore / s=skip / q=quit] "
-                )
-            sys.stdout.flush()
-            ch = _read_single_key()
-            print(ch)
+            # m and c ask again: any other key falls through to save.
+            while True:
+                if suggested:
+                    sys.stdout.write(
+                        "    Save? [Y=dest / d=other / i=ignore / s=skip / "
+                        "m=msg ID / c=Claude / q=quit] "
+                    )
+                else:
+                    sys.stdout.write(
+                        "    No keyword match. [d=dest / i=ignore / s=skip / "
+                        "m=msg ID / c=Claude / q=quit] "
+                    )
+                sys.stdout.flush()
+                ch = _read_single_key()
+                print(ch)
+                if ch == "m":
+                    print(f"    ID:   {msg_id}")
+                elif ch == "c":
+                    _open_claude(msg_id)
+                else:
+                    break
+
+            # Another session may have edited rules.json while the prompt
+            # waited; reload it so the writes below keep those edits.
+            config = _load_config()
+            rules = config["rules"]
+            ignore_senders = config.setdefault("ignore_senders", [])
+            existing_names |= {r["name"] for r in rules}
 
             if ch == "q":
                 break

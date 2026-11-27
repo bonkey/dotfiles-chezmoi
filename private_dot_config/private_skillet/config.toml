@@ -56,7 +56,7 @@ skills = [
 name = 'ios-dev'
 description = 'iOS development: HIG design, Swift DocC, and servers for Apple docs, simulator and device control, string catalogs, Instruments and the Xcode bridge'
 enabled = true
-skills = ['agent-skills', 'ios-hig-design@wondelai-skills', 'helm-asc', 'swift-docc@agent-skills', 'Axiom']
+skills = ['agent-skills', 'ios-hig-design@wondelai-skills', 'helm-asc', 'swift-docc@agent-skills']
 mcps = [
   'mobile-mcp',
   'simctl',
@@ -111,6 +111,9 @@ name = 'wondelai'
 description = 'Business, product, marketing, UX and software-craft frameworks, with the guided journeys that combine them'
 enabled = false
 skills = ['wondelai-skills']
+
+[[skills]]
+url = 'https://github.com/CharlesWiltgen/Axiom.git'
 
 [[skills]]
 url = 'https://github.com/D4Vinci/Scrapling.git'
@@ -252,6 +255,3 @@ command = ['npx', '-y', 'instrumentsmcp@latest']
 
 [[mcps]]
 command = ['xcstrings-crud', 'mcp']
-
-[[skills]]
-url = 'https://github.com/CharlesWiltgen/Axiom.git'

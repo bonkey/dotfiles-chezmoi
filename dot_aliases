@@ -624,6 +624,11 @@ alias xf="xmllint --format"
     jq "$filter" "$@"
 }
 
+.cat-html() {
+    (( $+commands[cha] )) || return 1
+    cha "$@"
+}
+
 c() {
     if [[ ! -t 1 ]]; then
         command cat "$@"
@@ -637,6 +642,7 @@ c() {
             *.md) .cat-md "$@" && return 0 ;;
             *.plist) .cat-plist "$@" && return 0 ;;
             *.json) .cat-json "$@" && return 0 ;;
+            *.html|*.htm) .cat-html "$@" && return 0 ;;
             *) continue ;;
         esac
         break

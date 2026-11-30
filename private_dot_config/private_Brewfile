@@ -59,6 +59,7 @@ cask 'iterm2' # Terminal emulator as alternative to Apple's Terminal app
 # File, text, and search tools
 brew 'ast-grep' # Code searching, linting, rewriting
 brew 'bat' # Clone of cat(1) with syntax highlighting and Git integration
+brew 'chawan' # TUI web browser with CSS, inline image and JavaScript support
 brew 'choose-rust' # Human-friendly and fast alternative to cut and (sometimes) awk
 brew 'coreutils' # GNU File, Shell, and Text utilities
 brew 'dfc' # Display graphs and colors of file system space/usage

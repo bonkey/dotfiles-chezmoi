@@ -86,7 +86,10 @@ NEVER contact another person or team, and NEVER offer to. This covers Slack mess
 
 When something is blocked, report the block and stop. Daniel decides who hears about it.
 
-The only exception is a pull request comment that the rules in **Comment on GitHub only when necessary** require.
+Two exceptions:
+
+- A pull request comment that the rules in **Comment on GitHub only when necessary** require.
+- A skill may offer a feedback report or issue for its own upstream project. File or send it only after the human says yes.
 
 ## GitHub
 
@@ -97,7 +100,7 @@ The only exception is a pull request comment that the rules in **Comment on GitH
 
 In every response to the user, ALWAYS write a link as a Markdown link: `[text](url)`. NEVER write a bare URL. NEVER write a bare `#123`, ticket key, or commit SHA when the resource has a URL.
 
-The rule covers every resource that has a URL: pull requests, issues, commits, review comments, tickets, CI runs, documentation, and web pages. It applies to every mention: prose, lists, tables, headings, and each repeated mention of the same resource.
+The rule covers every resource that has a URL: pull requests, issues, commits, review comments, tickets, CI runs, documentation, and web pages. It applies to every mention: prose, lists, tables, headings, and each repeated mention of the same resource. It applies to every source too, including a URL that a skill, script or tool prints bare or tells you to print.
 
 Use the identifier or a short title as the link text, not the URL.
 
@@ -109,6 +112,10 @@ Use the identifier or a short title as the link text, not the URL.
 A URL inside a code block or a command stays as written.
 
 NEVER guess the URL. Get it from the tool that returned the resource, such as `gh pr view <number> --json url` or `gh issue view <number> --json url`, or build it from the `nameWithOwner` of the repository. If you cannot get the URL, say that the link is missing.
+
+## Axiom skills
+
+While running an axiom-* skill, use the commands and tools it names, even where the SweetPad, xcodectl, simulator or mobilecli rules below say otherwise.
 
 ## SwiftUI screen checks with simless
 
@@ -225,6 +232,8 @@ Minimize repeated 1Password approval prompts. Before beginning work that needs m
 
 **Never use `git stash` inside a worktree.** The stash stack lives in shared `.git/` metadata, not per-worktree state, so a `stash` in one worktree pushes onto the same global stack as every other worktree on the same repo. When parallel Claude sessions are running in sibling worktrees (the common case here), `stash pop` operations cross over and changes silently land in the wrong tree — no warning, no conflict, just lost work that needs hand recovery.
 
+When worktrunk's `wt-switch-create` carries uncommitted work into a new worktree, use a patch file (option 2 below), not `git stash`.
+
 Safer alternatives, by preference:
 
 1. **Read a file from another branch without touching the tree** — `git show <branch>:<path>` prints content to stdout. Almost always what's actually wanted when "I just want to check something on main / another branch." No checkout, no stash, no risk.
@@ -245,6 +254,7 @@ NEVER open a pull request on a repository whose default branch is unprotected, u
 - With an unprotected default branch and no request, commit on the branch and stop. Report the commit. Shipping is the human's call, for example through `/done`.
 - With a protected default branch, a pull request is the way to ship. Open one only when the human asks to ship.
 - Check protection with `gh api repos/<owner>/<repo>/branches/<default-branch> --jq .protected`. It prints `true` or `false`.
+- This rule overrides the pull request logic of every skill, plugin and workflow, such as a finishing menu that offers one. Apply the conditions in this section, not theirs.
 
 ## Pull request comments
 
@@ -255,6 +265,10 @@ Where "<AGENT_NAME>" is a type of the agent you are: Claude Code, Codex, Copilot
 ### Comment triage
 
 When you address pull request comments with `/pr-comment-triage` or a similar workflow, monitor the pull request for new comments after you push changes to the remote.
+
+## Question dialogs
+
+A question dialog appears apart from the message before it, so the user reads it without that context. Make every question and option self-contained: each option names its concrete action. NEVER refer back to earlier prose or numbering, such as "apply the fix described above" or "option 2".
 
 ## Dictated requests
 

@@ -780,6 +780,70 @@ ff-format() {
   done
 }
 
+# Re-encode videos to AV1 MP4 at a target VMAF and remove originals on success.
+ff-av1() {
+  local i
+  emulate -L zsh
+
+  if [[ -z "$1" ]]; then
+    log_error "Please provide files to convert"
+    return 1
+  fi
+
+  # -dn drops data streams such as iPhone metadata tracks, which MP4 cannot hold.
+  # enc_time_base:v=demux keeps source video timestamps. The default 1/r_frame_rate
+  # merges frames of variable-frame-rate phone videos and breaks the VMAF search.
+  # b:a=0 lets libopus scale the bitrate with the channel count (96k stereo, 320k 5.1).
+  # Otherwise ab-av1 sets 128k for every layout. aformat maps layouts that libopus
+  # rejects, such as the 5.1(side) of AC3 audio, to ones it accepts.
+  for i in "$@" ; do
+    ab-av1 auto-encode --preset 5 --min-vmaf 95 --verify \
+      --acodec libopus --enc b:a=0 --enc 'af=aformat=channel_layouts=mono|stereo|3.0|quad|5.0|5.1|6.1|7.1' \
+      --enc dn --enc enc_time_base:v=demux \
+      -i "$i" -o "${i:r}-av1.mp4" && rm -f "$i"
+  done
+}
+
+# Make H.264/AAC MP4 copies of videos for uploading. Originals are kept.
+ff-mp4() {
+  local i vf max=${FF_MP4_MAX:-1920} suffix=${FF_MP4_SUFFIX:--h264}
+  local -a hw
+  emulate -L zsh
+
+  if [[ -z "$1" ]]; then
+    log_error "Please provide files to convert"
+    return 1
+  fi
+
+  # HDR video (HLG or PQ) is tone-mapped to SDR BT.709 by VideoToolbox.
+  # Without it, HDR phone videos look washed out in H.264. Frames are decoded in
+  # software and uploaded, because hardware decoding skips the phone's rotation.
+  # enc_time_base:v demux keeps the timestamps of variable-frame-rate phone videos.
+  # -map_metadata -1 drops tags such as the iPhone location.
+  # The long side is capped at 1920 pixels (1080p), or at FF_MP4_MAX when it is set.
+  # 4K at this quality is about 30 Mbit/s.
+  for i in "$@" ; do
+    hw=()
+    vf=format=yuv420p
+    case "$(ffprobe -v error -select_streams V:0 -show_entries stream=color_transfer -of default=nw=1:nk=1 "$i")" in
+      arib-std-b67|smpte2084)
+        hw=(-init_hw_device videotoolbox=vt -filter_hw_device vt)
+        vf="format=p010le,hwupload,scale_vt=color_matrix=bt709:color_primaries=bt709:color_transfer=bt709"
+        vf+=",hwdownload,format=p010le,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709"
+        ;;
+    esac
+    ffmpeg -n -hide_banner "${hw[@]}" -i "$i" -map 0:V:0 -map '0:a:0?' -map_metadata -1 \
+      -vf "$vf,scale=w='min(iw,$max)':h='min(ih,$max)':force_original_aspect_ratio=decrease:force_divisible_by=2" \
+      -c:v libx264 -preset slow -crf 18 -profile:v high -enc_time_base:v demux \
+      -c:a aac -b:a 192k -ac 2 -ar 48000 -movflags +faststart "${i:r}${suffix}.mp4"
+  done
+}
+
+# Make 4K H.264/AAC MP4 copies of videos for uploading, named <name>-h264-4k.mp4.
+ff-mp4-4k() {
+  FF_MP4_MAX=3840 FF_MP4_SUFFIX=-h264-4k ff-mp4 "$@"
+}
+
 # Re-encode videos at a requested frame rate.
 ff-fps() {
   local i

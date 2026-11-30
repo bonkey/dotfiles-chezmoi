@@ -1371,18 +1371,18 @@ def _herdr_server_ready() -> bool:
     return False
 
 
-def _open_claude(msg_id: str) -> None:
+def _open_claude(msg_id: str) -> bool:
     """Open Claude Code in Herdr on a prompt to add a rule for ``msg_id``.
 
     Inside Herdr, Claude gets a new tab in the current workspace. Elsewhere it
     gets a new workspace, as ``update_chezmoi.sh`` does. Either way this prompt
     stays usable. The prompt carries only the message ID: From and Subject are
     untrusted email text, and Herdr rejects a command longer than the terminal
-    line limit.
+    line limit. Returns True when Claude was started.
     """
     if not shutil.which("herdr"):
         print("    ERROR: herdr is not installed")
-        return
+        return False
     script = Path(__file__).resolve()
     label = f"rule {msg_id}"
     workspace = os.environ.get("HERDR_WORKSPACE_ID")
@@ -1392,7 +1392,7 @@ def _open_claude(msg_id: str) -> None:
     else:
         if not _herdr_server_ready():
             print("    ERROR: Cannot reach a Herdr server")
-            return
+            return False
         kind = "workspace"
         cmd = ["herdr", "workspace", "create", "--focus"]
     cmd += ["--cwd", str(script.parent), "--label", label]
@@ -1401,7 +1401,7 @@ def _open_claude(msg_id: str) -> None:
         pane_id = json.loads(result.stdout)["result"]["root_pane"]["pane_id"]
     except (ValueError, KeyError, TypeError):
         print(f"    ERROR: herdr {kind} create failed: {result.stderr.strip()}")
-        return
+        return False
     # A fresh pane shell needs a moment before it reads typed input.
     time.sleep(1)
     prompt = (
@@ -1415,8 +1415,9 @@ def _open_claude(msg_id: str) -> None:
     )
     if result.returncode != 0:
         print(f"    ERROR: herdr pane run failed: {result.stderr.strip()}")
-        return
+        return False
     print(f'    Opened Claude in Herdr {kind} "{label}"')
+    return True
 
 
 def discover_unknown_senders(
@@ -1530,7 +1531,7 @@ def discover_unknown_senders(
                 for line in first_lines:
                     print(f"    | {line[:80]}")
 
-            # m and c ask again: any other key falls through to save.
+            # m and a failed c ask again: any other key falls through to save.
             while True:
                 if suggested:
                     sys.stdout.write(
@@ -1548,7 +1549,8 @@ def discover_unknown_senders(
                 if ch == "m":
                     print(f"    ID:   {msg_id}")
                 elif ch == "c":
-                    _open_claude(msg_id)
+                    if _open_claude(msg_id):
+                        break
                 else:
                     break
 
@@ -1562,6 +1564,14 @@ def discover_unknown_senders(
             if ch == "q":
                 break
             if ch == "s":
+                continue
+            if ch == "c":
+                # Claude is writing a rule for this message. Leave the message
+                # for the next run, and record it as pending so that run's
+                # `since` still reaches it.
+                _add_pending(state, msg_id, msg["date"])
+                save_state(state, state_file)
+                print("    Left for the next run")
                 continue
             if ch in ("i", "n"):
                 if sender_email and sender_email not in ignore_senders:

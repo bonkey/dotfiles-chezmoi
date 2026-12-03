@@ -114,6 +114,7 @@ skills = ['wondelai-skills']
 
 [[skills]]
 url = 'https://github.com/CharlesWiltgen/Axiom.git'
+enabled = false
 
 [[skills]]
 url = 'https://github.com/D4Vinci/Scrapling.git'

@@ -69,18 +69,6 @@
         "FIRECRAWL_API_KEY": "<FIRECRAWL_API_KEY_REDACTED>"
       }
     },
-    "morph": {
-      "enabled": true,
-      "command": "npx",
-      "args": [
-        "--prefer-offline",
-        "-y",
-        "@morphllm/morphmcp"
-      ],
-      "env": {
-        "MORPH_API_KEY": "<MORPH_API_KEY_REDACTED>"
-      }
-    },
     "tavily": {
       "enabled": true,
       "url": "https://mcp.tavily.com/mcp/?tavilyApiKey=<TAVILY_API_KEY_REDACTED>"
@@ -89,25 +77,12 @@
       "enabled": true,
       "url": "https://mcp.linear.app/mcp"
     },
-    "pencil": {
-      "enabled": true,
-      "command": "/Applications/Pen.app/Contents/Resources/app.asar.unpacked/out/mcp-server-darwin-arm64",
-      "args": [
-        "--app",
-        "desktop"
-      ]
-    },
     "bear-app": {
       "enabled": true,
       "command": "/Applications/Bear.app/Contents/MacOS/bearcli",
       "args": [
         "mcp-server"
       ]
-    },
-    "KickstartMCP": {
-      "enabled": true,
-      "command": "/Applications/Kickstart.app/Contents/Helpers/KickstartMCP",
-      "args": []
     },
     "xcode": {
       "enabled": true,
@@ -121,40 +96,9 @@
       "command": "scrapling-mcp",
       "args": []
     },
-    "mobile-mcp": {
-      "enabled": true,
-      "command": "npx",
-      "args": [
-        "-y",
-        "@mobilenext/mobile-mcp@latest"
-      ]
-    },
-    "simctl": {
-      "enabled": true,
-      "command": "npx",
-      "args": [
-        "-y",
-        "simctl-mcp"
-      ]
-    },
     "sosumi": {
       "enabled": true,
       "url": "https://sosumi.ai/mcp"
-    },
-    "xcode-instruments": {
-      "enabled": true,
-      "command": "npx",
-      "args": [
-        "-y",
-        "instrumentsmcp@latest"
-      ]
-    },
-    "xcstrings-crud": {
-      "enabled": true,
-      "command": "xcstrings-crud",
-      "args": [
-        "mcp"
-      ]
     }
   },
 
@@ -222,12 +166,6 @@
       },
       {
         "provider": "openai-subscribed",
-        "model": "gpt-6.1-sol",
-        "enable_thinking": true,
-        "effort": "low"
-      },
-      {
-        "provider": "openai-subscribed",
         "model": "gpt-6-luna",
         "enable_thinking": true,
         "effort": "medium"
@@ -243,6 +181,18 @@
         "model": "go/beam-free",
         "enable_thinking": true,
         "effort": "high"
+      },
+      {
+        "provider": "openai-subscribed",
+        "model": "gpt-6.2-sol",
+        "enable_thinking": true,
+        "effort": "high"
+      },
+      {
+        "provider": "openai-subscribed",
+        "model": "gpt-6.2-astra",
+        "enable_thinking": true,
+        "effort": "low"
       }
     ],
     "inline_assistant_model": {
@@ -254,10 +204,10 @@
     "default_width": 500,
     "dock": "right",
     "default_model": {
-      "effort": "medium",
+      "effort": "high",
       "enable_thinking": true,
-      "provider": "zed.dev",
-      "model": "claude-opus-5-5",
+      "provider": "openai-subscribed",
+      "model": "gpt-6.2-sol",
     },
     "commit_message_model": {
       "provider": "google",

@@ -467,11 +467,7 @@ alias '??'="llm cmd -m gemini-flash-latest"
     vibe --yolo --trust "$@"
 }
 
-alias .ocm=".oc mini -m opencode-go/kimi-k3"
-
-
-alias .ocm=".oc mini -m opencode-go/kimi-k3"
-
+alias .ocm=".oc mini -m opencode-go/hy4-flash"
 
 # Start opencode inside a worktrunk.
 .oct() {

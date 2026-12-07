@@ -201,6 +201,7 @@ Version releases as `MAJOR.MINOR.PATCH` per [SemVer 2.0.0](https://semver.org/).
 - Never infer what an unfamiliar command, alias, or shorthand does.
 - Before you run it, use `which <command>` to identify it. For example, do not assume that `gf` means `git fetch`.
 - When writing shell pipelines, **don't name variables `status`** — zsh treats it as read-only and `status=$?` fails silently, breaking exit-code propagation. Use `rc` or `result`.
+- In zsh, write `${var}` when a colon follows a parameter, as in `${c}:refs/heads/main`. `$var:r` and similar forms apply a modifier to the value.
 
 ### The shell sets `noclobber`
 
@@ -209,7 +210,24 @@ Version releases as `MAJOR.MINOR.PATCH` per [SemVer 2.0.0](https://semver.org/).
 - To write a new file, use `>`. It fails if the file exists, which prevents an accidental overwrite.
 - To overwrite an existing file on purpose, use `>|`.
 - To add to a file, use `>>`.
+- In a command that may run more than once, such as a server start, a log capture or a retry, write the output file with `>|` from the first run.
 - Read the exit code and the message. `file exists` is a `noclobber` refusal, not a permission error or a sandbox block.
+
+## Agent instruction files
+
+These rules apply to files that load into every session, such as `AGENTS.md` and `CLAUDE.md`. Load the `writing-for-agents` skill before you edit one.
+
+- Write a path once, as code text. NEVER write a Markdown link whose text repeats its target path.
+- Write one rule per short bullet: what to do and the identifiers it needs. Put reasons, examples and edge cases in a document the bullet points to.
+
+## Design documents
+
+A design-system document such as `DESIGN.md` holds rules: tokens, named styles, how the parts of a component relate, and why. NEVER copy CSS declarations, selectors, class names, markup or raw measurements into it. Raw values belong only in its token and type tables.
+
+## Research notes and evaluations
+
+- Before you hand back a written findings note, check each number and factual claim in the file against the raw output or the source it came from. The verdict states only what the analysis planned in advance shows. Put a comparison chosen after seeing the results next to its baseline.
+- Before you blame a model or tool under evaluation for its misses, check its hit rate on cases where the input makes the right answer obvious. A low rate there points at the question, the prompt or the scoring.
 
 ## Scratchpads
 
@@ -233,6 +251,8 @@ Minimize repeated 1Password approval prompts. Before beginning work that needs m
 **Never use `git stash` inside a worktree.** The stash stack lives in shared `.git/` metadata, not per-worktree state, so a `stash` in one worktree pushes onto the same global stack as every other worktree on the same repo. When parallel Claude sessions are running in sibling worktrees (the common case here), `stash pop` operations cross over and changes silently land in the wrong tree — no warning, no conflict, just lost work that needs hand recovery.
 
 When worktrunk's `wt-switch-create` carries uncommitted work into a new worktree, use a patch file (option 2 below), not `git stash`.
+
+`merge.autostash` and `rebase.autostash` are on, and this rule allows them. An autostash that re-applies cleanly never enters the shared stash list. When git reports that applying the autostash resulted in conflicts, it has stored one entry named `autostash` in that list. Resolve the conflicts in place. Then find the entry's current `stash@{n}` by its hash with `git stash list --format='%H %gd %gs'` and drop that one. NEVER run `git stash pop`.
 
 Safer alternatives, by preference:
 

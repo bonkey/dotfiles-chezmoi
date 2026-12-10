@@ -206,6 +206,9 @@ command = ['npx', '-y', 'firecrawl-mcp']
 environment = {FIRECRAWL_API_KEY = '${FIRECRAWL_API_KEY}'}
 
 [[mcps]]
+url = 'https://freehire.me/api/v1/mcp'
+
+[[mcps]]
 url = 'https://mcp.linear.app/mcp'
 
 [[mcps]]
@@ -222,6 +225,9 @@ command = ['/Applications/Pen.app/Contents/Resources/app.asar.unpacked/out/mcp-s
 
 [[mcps]]
 command = ['scrapling-mcp']
+
+[[mcps]]
+url = 'https://mcp.sentry.dev/mcp'
 
 [[mcps]]
 command = ['npx', 'shadcn@latest', 'mcp']

@@ -36,11 +36,6 @@
       },
       "enabled": true
     },
-    "deepwiki": {
-      "url": "https://mcp.deepwiki.com/mcp",
-      "type": "remote",
-      "enabled": true
-    },
     "exa": {
       "type": "remote",
       "url": "https://mcp.exa.ai/mcp?exaApiKey=<EXA_API_KEY_REDACTED>",
@@ -80,13 +75,6 @@
       "command": [
         "xcrun",
         "mcpbridge"
-      ],
-      "enabled": true
-    },
-    "scrapling-mcp": {
-      "type": "local",
-      "command": [
-        "scrapling-mcp"
       ],
       "enabled": true
     },

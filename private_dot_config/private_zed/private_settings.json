@@ -50,10 +50,6 @@
         "mcp"
       ]
     },
-    "deepwiki": {
-      "enabled": true,
-      "url": "https://mcp.deepwiki.com/mcp"
-    },
     "exa": {
       "enabled": true,
       "url": "https://mcp.exa.ai/mcp?exaApiKey=<EXA_API_KEY_REDACTED>"
@@ -90,11 +86,6 @@
       "args": [
         "mcpbridge"
       ]
-    },
-    "scrapling-mcp": {
-      "enabled": true,
-      "command": "scrapling-mcp",
-      "args": []
     },
     "sosumi": {
       "enabled": true,

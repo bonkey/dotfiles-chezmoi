@@ -96,6 +96,13 @@ Two exceptions:
 - Always check paginated data up to the end (e.g. comments in PRs)
 - Prefer the `gh` CLI and its extensions, e.g. `gh stack`
 
+## Tickets
+
+Before you update a ticket, read its current state: status, assignee or delegate, and any branch or pull request.
+
+- If nobody has started on it, update it.
+- If another agent or person has started on it, leave it unchanged, because they work from the text they already read. File the change as a follow-up ticket that is blocked by it.
+
 ## Write every link as Markdown
 
 In every response to the user, ALWAYS write a link as a Markdown link: `[text](url)`. NEVER write a bare URL. NEVER write a bare `#123`, ticket key, or commit SHA when the resource has a URL.

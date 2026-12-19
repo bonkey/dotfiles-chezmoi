@@ -3,6 +3,9 @@
 
 . ${HOME}/bin/_common.zsh
 
+# Agent shells pass an unmatched glob through as written, as bash does.
+[[ -n $CLAUDECODE ]] && setopt nonomatch
+
 export _GITHUB_ACCESS_TOKEN="{{- (onepasswordItemFields "lk3cxlvcjdbti27r7ivrcj646y" "nt6ulfcinsq7lcobqjhb2cdx5i" "bonkey.1password.com").GITHUB_TOKEN.value -}}"
 
 {{- if eq $host "bonkey-mbp" }}

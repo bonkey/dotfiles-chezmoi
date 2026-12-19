@@ -26,6 +26,8 @@ STOP and ask for approval if the scope expands, behavior is unclear, a practical
 
 Before finishing, inspect the complete diff and affected call sites, run the relevant tests, and report intentional behavior changes or validation gaps.
 
+When a defect comes from a shared component or pattern, run the failing check on every place that uses it. Call it fixed only where that check ran.
+
 ## One session, one topic
 
 NEVER do two unrelated things in one session. A feature, a bug fix, a configuration change and a tooling change are separate topics. Unrelated means a different goal, even when the files overlap. A change that the current task requires is part of the current task.
@@ -71,6 +73,7 @@ Before you weigh options for where a value, a setting or a behavior lives, find 
 - An option that needs new client, SDK or backend code to do what the designed path does today is not a peer. Say in one line that it has no use here, and why.
 - A request for pros and cons does not change this. Lead with the verdict. List trade-offs only between options that the code supports today.
 - Add no mitigation, fallback or follow-up ticket unless the user asks for it.
+- When the thing to build belongs to a known product category, name the best ready-made product or library, what it covers and what would still be built. Run the hardest real case through an option before you recommend for or against it.
 
 ## Scripting projects
 
@@ -152,8 +155,9 @@ Version releases as `MAJOR.MINOR.PATCH` per [SemVer 2.0.0](https://semver.org/).
 
 - Never infer what an unfamiliar command, alias, or shorthand does.
 - Before you run it, use `which <command>` to identify it. For example, do not assume that `gf` means `git fetch`.
-- When writing shell pipelines, **don't name variables `status`** — zsh treats it as read-only and `status=$?` fails silently, breaking exit-code propagation. Use `rc` or `result`.
+- When writing shell pipelines, **don't name variables `status` or `path`** — zsh treats `status` as read-only, so `status=$?` fails silently, and ties `path` to `PATH`, so `path=…` hides every command. Use `rc`, `result` or `file`.
 - In zsh, write `${var}` when a colon follows a parameter, as in `${c}:refs/heads/main`. `$var:r` and similar forms apply a modifier to the value.
+- Before a command kills, deletes or changes something on a live or shared system, run its selection once without acting. Save that output to a file, so a lost result is read again, not run again.
 
 ### The shell sets `noclobber`
 
@@ -171,6 +175,7 @@ These rules apply to files that load into every session, such as `AGENTS.md` and
 
 - Write a path once, as code text. NEVER write a Markdown link whose text repeats its target path.
 - Write one rule per short bullet: what to do and the identifiers it needs. Put reasons, examples and edge cases in a document the bullet points to.
+- Add a line only when an agent would break something without it and could not find it by looking. Remove a line when it stops being true, whatever the file's length.
 
 ## Design documents
 
@@ -180,6 +185,8 @@ A design-system document such as `DESIGN.md` holds rules: tokens, named styles, 
 
 - Before you hand back a written findings note, check each number and factual claim in the file against the raw output or the source it came from. The verdict states only what the analysis planned in advance shows. Put a comparison chosen after seeing the results next to its baseline.
 - Before you blame a model or tool under evaluation for its misses, check its hit rate on cases where the input makes the right answer obvious. A low rate there points at the question, the prompt or the scoring.
+- A check proves only the path it ran. Run it with the product's own model, configuration, inputs and load, and name every part a stand-in replaced next to the result.
+- Before you report that something is absent, unavailable, capped or passed, read the whole source: the output to its end state, every group, the full list. Name that source in the report.
 
 ## Scratchpads
 
@@ -199,6 +206,7 @@ Minimize repeated 1Password approval prompts. Before beginning work that needs m
 
 - Use worktrees for isolated branch work. If a change needs a branch, create and manage its worktree with `wt` (Worktrunk).
 - Never create a branch directly in an existing working directory or use another tool to manage worktrees or their branches.
+- Before you analyse, review or write a brief from a repository, run `git fetch` and compare `HEAD` with `origin/<default>`. Fast-forward a branch with no commits of its own, and name the commit the analysis read.
 
 **Never use `git stash` inside a worktree.** The stash stack lives in shared `.git/` metadata, not per-worktree state, so a `stash` in one worktree pushes onto the same global stack as every other worktree on the same repo. When parallel Claude sessions are running in sibling worktrees (the common case here), `stash pop` operations cross over and changes silently land in the wrong tree — no warning, no conflict, just lost work that needs hand recovery.
 
@@ -241,6 +249,9 @@ When you address pull request comments with `/pr-comment-triage` or a similar wo
 ## Question dialogs
 
 A question dialog appears apart from the message before it, so the user reads it without that context. Make every question and option self-contained: each option names its concrete action. NEVER refer back to earlier prose or numbering, such as "apply the fix described above" or "option 2".
+
+- Every question or offer says what the user would stop seeing, what the problem has cost so far ("none yet" when true), whether the fix removes the cause or only reminds, and every part of the request it leaves out.
+- Ask only for a decision or a step you cannot take yourself. A detail that fails loudly and takes one line to change belongs to the implementer. An option that waits for the user names what only they add.
 
 ## Dictated requests
 

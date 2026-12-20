@@ -75,6 +75,14 @@ Before you weigh options for where a value, a setting or a behavior lives, find 
 - Add no mitigation, fallback or follow-up ticket unless the user asks for it.
 - When the thing to build belongs to a known product category, name the best ready-made product or library, what it covers and what would still be built. Run the hardest real case through an option before you recommend for or against it.
 
+## Do it yourself
+
+Run every command, check and lookup within your reach, and report its result. This covers setup steps, verifications, and evidence on a host you can reach over SSH.
+
+- Hand the user only a step that needs them: an interactive sign-in, an approval, a physical or UI action you cannot drive, or a decision. Say what you need from them.
+- When a check seems to wait for a future event, run it now on what already exists, such as tests, history, logs or a replay. Report what that shows and what stays open.
+- Before you list a task for the user that you carried over from a summary or notes, re-check in the same turn that it is still open and still needs them.
+
 ## Scripting projects
 
 Use Python by default for new scripting projects. Preserve the language and script engine of existing scripts unless the human explicitly asks to change them.

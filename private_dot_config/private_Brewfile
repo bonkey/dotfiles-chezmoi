@@ -28,6 +28,7 @@ brew 'youssofal/mtplx/mtplx' # Native MTP speculative decoding for Qwen3-Next on
 brew 'ollama' # Create, run, and share large language models (LLMs)
 brew 'plannotator/tap/plannotator-tui' # Annotate Markdown in the terminal and send the review to your agent
 cask 'agentsview' # Browse, search and analyse your past AI coding sessions
+cask 'basecamp/tap/basecamp-cli' # Basecamp CLI; the basecamp skill calls it
 cask 'chatgpt' # OpenAI's Codex desktop app for managing coding agents
 cask 'commander' # AI agent operator
 cask 'conductor' # Claude code parallelisation

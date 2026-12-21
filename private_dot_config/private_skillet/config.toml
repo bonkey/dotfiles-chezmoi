@@ -258,3 +258,6 @@ command = ['npx', '-y', 'instrumentsmcp@latest']
 
 [[mcps]]
 command = ['xcstrings-crud', 'mcp']
+
+[[skills]]
+url = 'https://github.com/kosta4a/tactile-design.git'
